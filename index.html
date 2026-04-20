@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Survival Laut: Manusia vs Predator</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000b1a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            background: linear-gradient(180deg, #002d4d 0%, #000811 100%);
+        }
+        #ui {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            color: #fff;
+            pointer-events: none;
+            z-index: 5;
+        }
+        .bar-container {
+            width: 200px;
+            height: 12px;
+            background: rgba(255,255,255,0.1);
+            border: 1px solid #555;
+            margin-top: 5px;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        #energy-fill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff0000, #ff6600);
+            transition: width 0.2s ease;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: #ff3333;
+            text-align: center;
+            z-index: 10;
+        }
+        h1 { font-size: 2.5rem; margin: 0; text-shadow: 0 0 20px #ff0000; letter-spacing: 3px; }
+        p { color: #ccc; margin: 10px 0 20px; max-width: 80%; }
+        .btn {
+            background: #990000;
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: transform 0.2s, background 0.2s;
+        }
+        .btn:active { transform: scale(0.95); }
+        .btn:hover { background: #cc0000; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="dist">Jarak ke Daratan: 1000m</div>
+    <div class="bar-container">
+        <div id="energy-fill"></div>
+    </div>
+    <div style="font-size: 0.8rem; color: #aaa; margin-top:2px;">ENERGI (Makan Ikan Kecil!)</div>
+</div>
+
+<div id="overlay">
+    <h1 id="msg-title">LAUTAN BERDARAH</h1>
+    <p id="msg-desc">Berenanglah secepat mungkin menuju pantai di sisi kanan. Hindari hiu pemangsa dan jaga energimu!</p>
+    <button class="btn" onclick="startGame()">MULAI BERENANG</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const energyFill = document.getElementById('energy-fill');
+const distText = document.getElementById('dist');
+const overlay = document.getElementById('overlay');
+const msgTitle = document.getElementById('msg-title');
+const msgDesc = document.getElementById('msg-desc');
+
+let gameActive = false;
+let distance = 1000;
+let energy = 100;
+let frameCount = 0;
+let entities = [];
+let particles = [];
+
+const player = {
+    x: 100,
+    y: window.innerHeight / 2,
+    radius: 20,
+    speed: 5,
+    targetX: 100,
+    targetY: window.innerHeight / 2,
+    isMoving: false
+};
+
+function setupCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', setupCanvas);
+setupCanvas();
+
+const keys = {};
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+canvas.addEventListener('touchstart', handleInput, {passive: false});
+canvas.addEventListener('touchmove', handleInput, {passive: false});
+canvas.addEventListener('touchend', () => player.isMoving = false);
+
+function handleInput(e) {
+    e.preventDefault();
+    const touch = e.touches[0];
+    player.targetX = touch.clientX;
+    player.targetY = touch.clientY;
+    player.isMoving = true;
+}
+
+function spawnEntity() {
+    // Spawn Ikan Kecil (Makanan)
+    if (Math.random() < 0.035) {
+        entities.push({
+            type: 'food',
+            x: canvas.width + 50,
+            y: Math.random() * canvas.height,
+            size: 10,
+            speed: 2 + Math.random() * 2,
+            color: '#00d4ff'
+        });
+    }
+    
+    // Spawn Hiu (Musuh dari arah berlawanan)
+    const sharkChance = 0.012 + (1 - distance/1000) * 0.02;
+    if (Math.random() < sharkChance) {
+        entities.push({
+            type: 'shark',
+            x: canvas.width + 250,
+            y: Math.random() * canvas.height,
+            w: 130,
+            h: 50,
+            speed: 4 + Math.random() * 3
+        });
+    }
+}
+
+function createBlood(x, y) {
+    for (let i = 0; i < 25; i++) {
+        particles.push({
+            x, y,
+            vx: (Math.random() - 0.5) * 8,
+            vy: (Math.random() - 0.5) * 8,
+            life: 1.0,
+            color: '#a10000'
+        });
+    }
+}
+
+function drawPlayer(x, y) {
+    const swimCycle = Math.sin(frameCount * 0.15);
+    ctx.save();
+    ctx.translate(x, y);
+    
+    // Tangan (Kulit)
+    ctx.strokeStyle = '#e0ac69';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    
+    // Tangan Kiri & Kanan
+    ctx.beginPath();
+    ctx.moveTo(5, -6);
+    ctx.lineTo(20, -18 + (swimCycle * 12));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(5, 6);
+    ctx.lineTo(20, 18 - (swimCycle * 12));
+    ctx.stroke();
+
+    // Badan & Celana
+    ctx.fillStyle = '#1a1a1a'; // Celana renang hitam
+    ctx.fillRect(-22, -9, 25, 18);
+    ctx.fillStyle = '#e0ac69'; // Warna kulit pria
+    ctx.fillRect(-10, -9, 32, 18);
+    
+    // Kepala
+    ctx.beginPath();
+    ctx.arc(24, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Kaki (Gerakan menendang)
+    ctx.beginPath();
+    ctx.moveTo(-22, -5);
+    ctx.lineTo(-45, -12 + (swimCycle * 10));
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-22, 5);
+    ctx.lineTo(-45, 12 - (swimCycle * 10));
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+function drawShark(s) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    
+    // Tubuh Hiu (Gahar & Gelap)
+    const grd = ctx.createLinearGradient(0, -s.h/2, 0, s.h/2);
+    grd.addColorStop(0, '#3a3f47');
+    grd.addColorStop(1, '#1a1d21');
+    ctx.fillStyle = grd;
+    
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s.w/2, s.h/2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Sirip Punggung (Miring ke belakang)
+    ctx.beginPath();
+    ctx.moveTo(0, -s.h/2 + 2);
+    ctx.lineTo(20, -s.h/2 - 28);
+    ctx.lineTo(30, -s.h/2 + 2);
+    ctx.fill();
+    
+    // Ekor Besar (Di sisi kanan karena hiu meluncur ke kiri)
+    ctx.beginPath();
+    ctx.moveTo(s.w/2 - 15, 0);
+    ctx.lineTo(s.w/2 + 35, -35);
+    ctx.lineTo(s.w/2 + 18, 0);
+    ctx.lineTo(s.w/2 + 35, 35);
+    ctx.closePath();
+    ctx.fill();
+    
+    // Kepala & Mulut (Sisi kiri)
+    // Mata Merah Predator
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.arc(-s.w/2 + 25, -10, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = 'red';
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    
+    // Detail Gigi Putih
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-s.w/2 + 10, 8);
+    ctx.lineTo(-s.w/2 + 22, 14);
+    ctx.stroke();
+    
+    // Insang
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 1.5;
+    for(let i=0; i<3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(-s.w/2 + 48 + (i*7), -12);
+        ctx.lineTo(-s.w/2 + 48 + (i*7), 12);
+        ctx.stroke();
+    }
+    
+    ctx.restore();
+}
+
+function drawFood(f) {
+    ctx.fillStyle = f.color;
+    ctx.beginPath();
+    ctx.ellipse(f.x, f.y, f.size, f.size/1.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Ekor Ikan
+    ctx.beginPath();
+    ctx.moveTo(f.x + f.size - 2, f.y);
+    ctx.lineTo(f.x + f.size + 8, f.y - 6);
+    ctx.lineTo(f.x + f.size + 8, f.y + 6);
+    ctx.fill();
+}
+
+function update() {
+    if (!gameActive) return;
+
+    frameCount++;
+    
+    // Gerakan Pemain
+    if (player.isMoving) {
+        const dx = player.targetX - player.x;
+        const dy = player.targetY - player.y;
+        const angle = Math.atan2(dy, dx);
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist > 5) {
+            player.x += Math.cos(angle) * player.speed;
+            player.y += Math.sin(angle) * player.speed;
+        }
+    } else {
+        if (keys['ArrowUp'] || keys['KeyW']) player.y -= player.speed;
+        if (keys['ArrowDown'] || keys['KeyS']) player.y += player.speed;
+        if (keys['ArrowLeft'] || keys['KeyA']) player.x -= player.speed;
+        if (keys['ArrowRight'] || keys['KeyD']) player.x += player.speed;
+    }
+
+    // Batasan Layar
+    player.x = Math.max(30, Math.min(canvas.width - 30, player.x));
+    player.y = Math.max(30, Math.min(canvas.height - 30, player.y));
+
+    // Pengurangan Energi & Jarak
+    energy -= 0.085;
+    distance -= 0.45;
+    energyFill.style.width = Math.max(0, energy) + '%';
+    distText.innerText = `Jarak ke Daratan: ${Math.max(0, Math.floor(distance))}m`;
+
+    if (energy <= 0) gameOver("MATI KELAPARAN", "Kamu kehilangan kesadaran karena kelaparan...");
+    if (distance <= 0) gameOver("BERHASIL!", "Kamu mencapai pantai sebelum hiu menangkapmu!", true);
+
+    // Update Entitas (Ikan & Hiu)
+    for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        e.x -= e.speed;
+
+        const dx = player.x - e.x;
+        const dy = player.y - e.y;
+        
+        if (e.type === 'food') {
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist < player.radius + e.size) {
+                energy = Math.min(100, energy + 18);
+                entities.splice(i, 1);
+            }
+        } else if (e.type === 'shark') {
+            // Hitbox Hiu yang presisi
+            if (Math.abs(dx) < 55 && Math.abs(dy) < 22) {
+                createBlood(player.x, player.y);
+                gameOver("DIMAKAN HIU", "Predator laut telah mencabik tubuhmu...");
+            }
+        }
+
+        if (e.x < -300) entities.splice(i, 1);
+    }
+
+    // Update Partikel Darah/Gelembung
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.025;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    spawnEntity();
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Gelembung air dekoratif
+    if (frameCount % 20 === 0) {
+        particles.push({
+            x: Math.random() * canvas.width,
+            y: canvas.height + 20,
+            vx: (Math.random() - 0.5) * 1,
+            vy: -Math.random() * 2 - 1,
+            life: 0.6,
+            color: 'rgba(255,255,255,0.04)'
+        });
+    }
+
+    // Efek Daratan (Pasir) saat mendekat
+    if (distance < 300) {
+        const sandWidth = (300 - distance) * 2.5;
+        ctx.fillStyle = '#e3c28e'; 
+        ctx.fillRect(canvas.width - sandWidth, 0, sandWidth, canvas.height);
+        // Garis Buih Pantai
+        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(canvas.width - sandWidth, 0);
+        ctx.lineTo(canvas.width - sandWidth, canvas.height);
+        ctx.stroke();
+    }
+
+    // Gambar Semua Entitas
+    entities.forEach(e => {
+        if (e.type === 'food') drawFood(e);
+        else drawShark(e);
+    });
+
+    // Gambar Semua Partikel
+    particles.forEach(p => {
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.color === '#a10000' ? 5 : 2, 0, Math.PI * 2);
+        ctx.fill();
+    });
+    ctx.globalAlpha = 1.0;
+
+    // Gambar Pemain
+    drawPlayer(player.x, player.y);
+
+    update();
+    if (gameActive) requestAnimationFrame(draw);
+}
+
+function startGame() {
+    overlay.style.display = 'none';
+    gameActive = true;
+    energy = 100;
+    distance = 1000;
+    entities = [];
+    particles = [];
+    player.x = 100;
+    player.y = canvas.height / 2;
+    player.targetX = 100;
+    player.targetY = canvas.height / 2;
+    player.isMoving = false;
+    requestAnimationFrame(draw);
+}
+
+function gameOver(title, desc, win = false) {
+    gameActive = false;
+    overlay.style.display = 'flex';
+    msgTitle.innerText = title;
+    msgTitle.style.color = win ? '#00ff88' : '#ff3333';
+    msgDesc.innerText = desc;
+    document.querySelector('.btn').innerText = "COBA LAGI";
+}
+</script>
+</body>
+</html>
